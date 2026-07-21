@@ -21,7 +21,6 @@ const ROCK_VARIANT_COUNT = 3;
 const CAPTURE_SCALE = 4;
 const CAPTURE_COLS = COLS * CAPTURE_SCALE;
 const CAPTURE_ROWS = ROWS * CAPTURE_SCALE;
-const LAKE_LEVEL_ONE = { x: 36, y: 24, radiusX: 2.7, radiusY: 2, rotation: 0.15 };
 const START_MIN_X = Math.floor(COLS / 2) - 2;
 const START_MIN_Y = Math.floor(ROWS / 2) - 2;
 const START_MAX_X = START_MIN_X + 3;
@@ -32,6 +31,7 @@ const START_Y = START_MIN_Y + 1;
 type Direction = "up" | "down" | "left" | "right";
 type GameStatus = "ready" | "playing" | "paused" | "crashed" | "won";
 type Point = { x: number; y: number };
+type Slime = Point & { vx: number; vy: number; radius: number; phase: number };
 
 const directionVector: Record<Direction, Point> = {
   up: { x: 0, y: -1 },
@@ -136,6 +136,28 @@ function buildTerritoryVisualPath(territory: Uint8Array, claimedRegions: Point[]
   return { path, ownedCells };
 }
 
+function buildBlockedVisualPath(blocked: Uint8Array, value: number) {
+  const path = new Path2D();
+  let cells = 0;
+  for (let y = 0; y < CAPTURE_ROWS; y += 1) {
+    let x = 0;
+    while (x < CAPTURE_COLS) {
+      while (x < CAPTURE_COLS && blocked[y * CAPTURE_COLS + x] !== value) x += 1;
+      const runStart = x;
+      while (x < CAPTURE_COLS && blocked[y * CAPTURE_COLS + x] === value) x += 1;
+      if (x === runStart) continue;
+      cells += x - runStart;
+      path.rect(
+        (runStart / CAPTURE_SCALE - 0.5) * CELL,
+        (y / CAPTURE_SCALE - 0.5) * CELL,
+        ((x - runStart) / CAPTURE_SCALE) * CELL,
+        CELL / CAPTURE_SCALE + 0.35,
+      );
+    }
+  }
+  return { path, cells };
+}
+
 function seededRandom(seed: number) {
   let value = seed >>> 0;
   return () => {
@@ -155,11 +177,11 @@ function makeGrid(level: LevelConfig) {
   let attempts = 0;
   while (placed < level.rockCount && attempts < 4000) {
     attempts += 1;
-    const x = 2 + Math.floor(random() * (COLS - 4));
+    const x = level.id === 1 ? 34 + Math.floor(random() * (COLS - 36)) : 2 + Math.floor(random() * (COLS - 4));
     const y = 2 + Math.floor(random() * (ROWS - 4));
     const isStartBuffer = x >= START_MIN_X - 3 && x <= START_MAX_X + 3 && y >= START_MIN_Y - 3 && y <= START_MAX_Y + 3;
     const index = y * COLS + x;
-    if (!isStartBuffer && grid[index] === 0) {
+    if (!isStartBuffer && grid[index] === 0 && terrainTypeAt({ x, y }, level) === "field") {
       grid[index] = 2 + (placed % ROCK_VARIANT_COUNT);
       placed += 1;
     }
@@ -185,35 +207,71 @@ function captureCellCenter(x: number, y: number) {
   };
 }
 
-function isInsideLake(point: Point, activeLevelId: number) {
-  if (activeLevelId !== 1) return false;
-  const dx = point.x - LAKE_LEVEL_ONE.x;
-  const dy = point.y - LAKE_LEVEL_ONE.y;
-  const cosine = Math.cos(-LAKE_LEVEL_ONE.rotation);
-  const sine = Math.sin(-LAKE_LEVEL_ONE.rotation);
+function isInsideEllipse(point: Point, ellipse: { x: number; y: number; radiusX: number; radiusY: number; rotation?: number }) {
+  const dx = point.x - ellipse.x;
+  const dy = point.y - ellipse.y;
+  const cosine = Math.cos(-(ellipse.rotation ?? 0));
+  const sine = Math.sin(-(ellipse.rotation ?? 0));
   const localX = dx * cosine - dy * sine;
   const localY = dx * sine + dy * cosine;
-  return (localX * localX) / (LAKE_LEVEL_ONE.radiusX * LAKE_LEVEL_ONE.radiusX)
-    + (localY * localY) / (LAKE_LEVEL_ONE.radiusY * LAKE_LEVEL_ONE.radiusY) <= 1;
+  return (localX * localX) / (ellipse.radiusX * ellipse.radiusX)
+    + (localY * localY) / (ellipse.radiusY * ellipse.radiusY) <= 1;
 }
 
-function makeCaptureState(grid: Uint8Array, activeLevelId: number) {
+function isPlayableShape(point: Point, level: LevelConfig) {
+  if (level.fieldShape === "twin-circles") {
+    const left = Math.hypot(point.x - 16, point.y - 20) <= 10.5;
+    const right = Math.hypot(point.x - 44, point.y - 20) <= 10.5;
+    const corridor = point.x >= 16 && point.x <= 44 && Math.abs(point.y - 20) <= 2.25;
+    return left || right || corridor;
+  }
+  if (level.fieldShape === "three-meadows") {
+    const first = Math.hypot(point.x - 15, point.y - 12) <= 9.5;
+    const second = Math.hypot(point.x - 30, point.y - 27) <= 9.5;
+    const third = Math.hypot(point.x - 46, point.y - 12) <= 9.5;
+    const corridorOne = distanceToSegment(point, { x: 15, y: 12 }, { x: 30, y: 27 }) <= 2.3;
+    const corridorTwo = distanceToSegment(point, { x: 30, y: 27 }, { x: 46, y: 12 }) <= 2.3;
+    return first || second || third || corridorOne || corridorTwo;
+  }
+  return true;
+}
+
+function terrainTypeAt(point: Point, level: LevelConfig): "field" | "water" | "rose" {
+  if (level.lakes.some((lake) => isInsideEllipse(point, lake))) return "water";
+  if (!isPlayableShape(point, level) || level.roseBeds?.some((bed) => isInsideEllipse(point, bed))) return "rose";
+  return "field";
+}
+
+function isInsideLake(point: Point, level: LevelConfig) {
+  return level.lakes.some((lake) => isInsideEllipse(point, lake));
+}
+
+function makeCaptureState(grid: Uint8Array, level: LevelConfig) {
   const territory = new Uint8Array(CAPTURE_COLS * CAPTURE_ROWS);
   const blocked = new Uint8Array(CAPTURE_COLS * CAPTURE_ROWS);
   let lakeExcluded = 0;
+  let roseExcluded = 0;
 
   for (let y = 0; y < CAPTURE_ROWS; y += 1) {
     for (let x = 0; x < CAPTURE_COLS; x += 1) {
       const point = captureCellCenter(x, y);
       const index = y * CAPTURE_COLS + x;
-      if (point.x >= START_MIN_X - 0.5 && point.x < START_MAX_X + 0.5
-        && point.y >= START_MIN_Y - 0.5 && point.y < START_MAX_Y + 0.5) {
+      const inPatch = point.x >= START_MIN_X - 0.5 && point.x < START_MAX_X + 0.5
+        && point.y >= START_MIN_Y - 0.5 && point.y < START_MAX_Y + 0.5;
+      const inHalf = level.startClaim === "half" && point.x < COLS / 2;
+      const inQuarter = level.startClaim === "quarter" && point.x < COLS / 2 && point.y >= ROWS / 2;
+      if (inPatch || inHalf || inQuarter) {
         territory[index] = 1;
       }
-      if (isInsideLake(point, activeLevelId)) {
+      const terrain = terrainTypeAt(point, level);
+      if (terrain === "water") {
         blocked[index] = 2;
         territory[index] = 0;
         lakeExcluded += 1;
+      } else if (terrain === "rose") {
+        blocked[index] = 3;
+        territory[index] = 0;
+        roseExcluded += 1;
       }
     }
   }
@@ -235,7 +293,44 @@ function makeCaptureState(grid: Uint8Array, activeLevelId: number) {
       }
     }
   }
-  return { territory, blocked, lakeExcluded };
+  return { territory, blocked, lakeExcluded, roseExcluded };
+}
+
+function pointIsBlocked(point: Point, blocked: Uint8Array) {
+  if (point.x < 0.75 || point.x > COLS - 1.75 || point.y < 0.75 || point.y > ROWS - 1.75) return true;
+  const cell = worldToCapture(point);
+  return blocked[cell.y * CAPTURE_COLS + cell.x] !== 0;
+}
+
+function makeSlimes(level: LevelConfig, blocked: Uint8Array): Slime[] {
+  const random = seededRandom(level.seed + 1777);
+  const preferred = [
+    { x: 37, y: 20, vx: -0.72, vy: 0.24 }, { x: 21, y: 9, vx: 0.54, vy: 0.68 },
+    { x: 45, y: 31, vx: -0.62, vy: -0.5 }, { x: 12, y: 29, vx: 0.72, vy: -0.36 },
+    { x: 50, y: 17, vx: -0.74, vy: 0.3 },
+  ];
+  const slimes: Slime[] = [];
+  for (let index = 0; index < (level.slimeCount ?? 0); index += 1) {
+    let candidate = preferred[index % preferred.length];
+    let attempts = 0;
+    while ((pointIsBlocked(candidate, blocked) || Math.hypot(candidate.x - START_X, candidate.y - START_Y) < 6) && attempts < 300) {
+      candidate = {
+        x: 3 + random() * (COLS - 6), y: 3 + random() * (ROWS - 6),
+        vx: (random() - 0.5) * 1.7, vy: (random() - 0.5) * 1.7,
+      };
+      attempts += 1;
+    }
+    const velocityLength = Math.max(0.2, Math.hypot(candidate.vx, candidate.vy));
+    slimes.push({
+      x: candidate.x,
+      y: candidate.y,
+      vx: candidate.vx / velocityLength * (0.72 + index * 0.07),
+      vy: candidate.vy / velocityLength * (0.72 + index * 0.07),
+      radius: 0.72 + (index % 2) * 0.08,
+      phase: random() * Math.PI * 2,
+    });
+  }
+  return slimes;
 }
 
 function ownedPercent(territory: Uint8Array, blocked: Uint8Array) {
@@ -289,6 +384,8 @@ export function FieldGame() {
   const trailPathRef = useRef<Point[]>([]);
   const claimedRegionsRef = useRef<Point[][]>([]);
   const territoryVisualPathRef = useRef<Path2D | null>(null);
+  const roseVisualPathRef = useRef<Path2D | null>(null);
+  const slimesRef = useRef<Slime[]>([]);
   const playerRef = useRef<Point>({ x: START_X, y: START_Y });
   const playerCellRef = useRef<Point>(worldToCapture({ x: START_X, y: START_Y }));
   const movingRef = useRef(false);
@@ -299,11 +396,14 @@ export function FieldGame() {
   const rotationRef = useRef(0);
   const lastFrameTimeRef = useRef(0);
   const lastMovementTimeRef = useRef(0);
+  const lastSlimeTimeRef = useRef(0);
   const reducedMotionRef = useRef(false);
   const tractorImageRef = useRef<HTMLImageElement | null>(null);
   const rockImagesRef = useRef<Array<HTMLImageElement | null>>(Array.from({ length: ROCK_VARIANT_COUNT }, () => null));
   const cornTextureRef = useRef<HTMLImageElement | null>(null);
   const unclaimedTextureRef = useRef<HTMLImageElement | null>(null);
+  const roseTextureRef = useRef<HTMLImageElement | null>(null);
+  const slimeImageRef = useRef<HTMLImageElement | null>(null);
   const pointerStartRef = useRef<Point | null>(null);
 
   const [tier, setTier] = useState<UserTier>("anonymous");
@@ -341,12 +441,15 @@ export function FieldGame() {
 
   const resetLevel = useCallback(() => {
     gridRef.current = makeGrid(level);
-    const captureState = makeCaptureState(gridRef.current, level.id);
+    const captureState = makeCaptureState(gridRef.current, level);
     territoryRef.current = captureState.territory;
     blockedRef.current = captureState.blocked;
     trailRef.current = new Set();
     trailPathRef.current = [];
     claimedRegionsRef.current = [];
+    const roseVisual = buildBlockedVisualPath(blockedRef.current, 3);
+    roseVisualPathRef.current = roseVisual.path;
+    slimesRef.current = makeSlimes(level, blockedRef.current);
     playerRef.current = { x: START_X, y: START_Y };
     playerCellRef.current = worldToCapture(playerRef.current);
     movingRef.current = false;
@@ -359,17 +462,27 @@ export function FieldGame() {
     rotationRef.current = 0;
     lastFrameTimeRef.current = performance.now();
     lastMovementTimeRef.current = performance.now();
+    lastSlimeTimeRef.current = performance.now();
     const territoryVisual = buildTerritoryVisualPath(territoryRef.current, claimedRegionsRef.current);
     territoryVisualPathRef.current = territoryVisual.path;
+    const startingPercent = ownedPercent(territoryRef.current, blockedRef.current);
     if (canvasRef.current) {
       canvasRef.current.dataset.lakeExcludedCells = String(captureState.lakeExcluded);
+      canvasRef.current.dataset.roseExcludedCells = String(captureState.roseExcluded);
+      canvasRef.current.dataset.levelId = String(level.id);
+      canvasRef.current.dataset.landscape = level.landscape;
+      canvasRef.current.dataset.rockCount = String(level.rockCount);
+      canvasRef.current.dataset.lakeCount = String(level.lakes.length);
+      canvasRef.current.dataset.slimeCount = String(slimesRef.current.length);
+      canvasRef.current.dataset.slimePositions = slimesRef.current.map((slime) => `${slime.x.toFixed(2)},${slime.y.toFixed(2)}`).join(";");
+      canvasRef.current.dataset.startingOwnedPercent = String(startingPercent);
       canvasRef.current.dataset.claimedRegions = "0";
       canvasRef.current.dataset.claimWinding = "none";
       canvasRef.current.dataset.visualOwnedCells = String(territoryVisual.ownedCells);
-      canvasRef.current.dataset.ownedPercentSnapshot = String(ownedPercent(territoryRef.current, blockedRef.current));
+      canvasRef.current.dataset.ownedPercentSnapshot = String(startingPercent);
       canvasRef.current.dataset.ownershipRenderer = "capture-mask";
     }
-    setPercent(ownedPercent(territoryRef.current, blockedRef.current));
+    setPercent(startingPercent);
     setGameStatus("ready");
     setAnnouncement(`Level ${level.id}. ${level.title}. Choose a direction or point on the field to begin.`);
   }, [level, setGameStatus]);
@@ -386,6 +499,8 @@ export function FieldGame() {
     });
     loadImage("/assets/cultivated-corn.webp", (image) => { cornTextureRef.current = image; });
     loadImage("/assets/unclaimed-field.webp", (image) => { unclaimedTextureRef.current = image; });
+    loadImage("/assets/rose-field.webp", (image) => { roseTextureRef.current = image; });
+    loadImage("/assets/chemical-slime.webp", (image) => { slimeImageRef.current = image; });
   }, []);
 
   useEffect(() => {
@@ -436,6 +551,16 @@ export function FieldGame() {
       enqueue(0, y);
       enqueue(CAPTURE_COLS - 1, y);
     }
+    if (level.fieldShape) {
+      for (let y = 1; y < CAPTURE_ROWS - 1; y += 1) {
+        for (let x = 1; x < CAPTURE_COLS - 1; x += 1) {
+          const index = y * CAPTURE_COLS + x;
+          if (blocked[index] !== 0) continue;
+          if (blocked[index - 1] === 3 || blocked[index + 1] === 3
+            || blocked[index - CAPTURE_COLS] === 3 || blocked[index + CAPTURE_COLS] === 3) enqueue(x, y);
+        }
+      }
+    }
 
     while (head < tail) {
       const index = queue[head];
@@ -470,7 +595,7 @@ export function FieldGame() {
     } else {
       setAnnouncement(`${nextPercent.toFixed(1)} percent claimed. Keep going.`);
     }
-  }, [level.id, persistCompleted, setGameStatus]);
+  }, [level, persistCompleted, setGameStatus]);
 
   const crash = useCallback(
     (message: string) => {
@@ -504,6 +629,45 @@ export function FieldGame() {
     steer(directionVector[next]);
   }, [steer]);
 
+  const updateSlimes = useCallback((time: number) => {
+    const deltaSeconds = Math.max(0, Math.min(0.05, (time - lastSlimeTimeRef.current) / 1000));
+    lastSlimeTimeRef.current = time;
+    if (statusRef.current !== "playing") return;
+    for (const slime of slimesRef.current) {
+      let nextX = slime.x + slime.vx * deltaSeconds;
+      let nextY = slime.y + slime.vy * deltaSeconds;
+      if (pointIsBlocked({ x: nextX, y: slime.y }, blockedRef.current)) {
+        slime.vx *= -1;
+        nextX = slime.x + slime.vx * deltaSeconds;
+      }
+      if (pointIsBlocked({ x: slime.x, y: nextY }, blockedRef.current)) {
+        slime.vy *= -1;
+        nextY = slime.y + slime.vy * deltaSeconds;
+      }
+      if (!pointIsBlocked({ x: nextX, y: nextY }, blockedRef.current)) {
+        slime.x = nextX;
+        slime.y = nextY;
+      } else {
+        const turn = 0.45 + (slime.phase % 0.6);
+        const vx = slime.vx;
+        slime.vx = -slime.vy * turn;
+        slime.vy = vx / turn;
+      }
+      if (Math.hypot(slime.x - playerRef.current.x, slime.y - playerRef.current.y) < slime.radius + 0.48) {
+        crash("Chemical slime touched the tractor. Press R or choose Try again.");
+        return;
+      }
+      if (trailRef.current.size > 0
+        && distanceToTrail(slime, trailPathRef.current, playerRef.current) < slime.radius + TRAIL_COLLISION_RADIUS) {
+        crash("Chemical slime dissolved the tractor's active trail. Press R or choose Try again.");
+        return;
+      }
+    }
+    if (canvasRef.current) {
+      canvasRef.current.dataset.slimePositions = slimesRef.current.map((slime) => `${slime.x.toFixed(2)},${slime.y.toFixed(2)}`).join(";");
+    }
+  }, [crash]);
+
   const advanceMovement = useCallback((time: number) => {
     if (statusRef.current !== "playing" || !movingRef.current) {
       lastMovementTimeRef.current = time;
@@ -530,8 +694,13 @@ export function FieldGame() {
         return;
       }
 
-      if (isInsideLake(candidate, level.id)) {
+      if (isInsideLake(candidate, level)) {
         crash("The tractor drove into the lake. Press R or choose Try again.");
+        return;
+      }
+
+      if (slimesRef.current.some((slime) => Math.hypot(candidate.x - slime.x, candidate.y - slime.y) < slime.radius + 0.48)) {
+        crash("Chemical slime touched the tractor. Press R or choose Try again.");
         return;
       }
 
@@ -574,7 +743,12 @@ export function FieldGame() {
           }
           const index = cell.y * CAPTURE_COLS + cell.x;
           if (blockedRef.current[index] !== 0) {
-            crash(blockedRef.current[index] === 2 ? "The tractor drove into the lake. Press R or choose Try again." : "The tractor hit a rock. Press R or choose Try again.");
+            const message = blockedRef.current[index] === 2
+              ? "The tractor drove into the lake. Press R or choose Try again."
+              : blockedRef.current[index] === 3
+                ? "The tractor drove into the rose beds. Press R or choose Try again."
+                : "The tractor hit a rock. Press R or choose Try again.";
+            crash(message);
             return;
           }
         }
@@ -601,7 +775,7 @@ export function FieldGame() {
         }
       }
     }
-  }, [captureTerritory, crash, level.id, level.moveMs]);
+  }, [captureTerritory, crash, level]);
 
   const togglePause = useCallback(() => {
     if (statusRef.current === "playing") {
@@ -612,6 +786,7 @@ export function FieldGame() {
       const resumedAt = performance.now();
       lastFrameTimeRef.current = resumedAt;
       lastMovementTimeRef.current = resumedAt;
+      lastSlimeTimeRef.current = resumedAt;
       setGameStatus("playing");
       setAnnouncement("Game resumed.");
     }
@@ -701,7 +876,7 @@ export function FieldGame() {
         const py = (y - camera.y) * CELL;
 
         const unclaimedTexture = unclaimedTextureRef.current;
-        const useUnclaimedTexture = crop.name === "Sweet corn" && unclaimedTexture !== null;
+        const useUnclaimedTexture = unclaimedTexture !== null;
         if (useUnclaimedTexture) {
           const textureCells = 8;
           const sourceWidth = unclaimedTexture.naturalWidth / textureCells;
@@ -764,7 +939,7 @@ export function FieldGame() {
       ctx.clip();
     }
     const cornTexture = cornTextureRef.current;
-    if (crop.name === "Sweet corn" && cornTexture) {
+    if (cornTexture) {
       const textureCells = 8;
       const sourceWidth = cornTexture.naturalWidth / textureCells;
       const sourceHeight = cornTexture.naturalHeight / textureCells;
@@ -800,14 +975,32 @@ export function FieldGame() {
     }
     ctx.restore();
 
-    if (level.id === 1) {
-      const lakeCenterX = (LAKE_LEVEL_ONE.x - camera.x) * CELL + CELL / 2;
-      const lakeCenterY = (LAKE_LEVEL_ONE.y - camera.y) * CELL + CELL / 2;
-      const lakeRadiusX = LAKE_LEVEL_ONE.radiusX * CELL;
-      const lakeRadiusY = LAKE_LEVEL_ONE.radiusY * CELL;
+    const roseTexture = roseTextureRef.current;
+    const roseVisualPath = roseVisualPathRef.current;
+    if (roseTexture && roseVisualPath) {
+      ctx.save();
+      ctx.translate(-camera.x * CELL, -camera.y * CELL);
+      ctx.clip(roseVisualPath);
+      ctx.translate(camera.x * CELL, camera.y * CELL);
+      const tileCells = 4;
+      const startX = Math.floor(firstX / tileCells) * tileCells;
+      const startY = Math.floor(firstY / tileCells) * tileCells;
+      for (let y = startY; y <= lastY; y += tileCells) {
+        for (let x = startX; x <= lastX; x += tileCells) {
+          ctx.drawImage(roseTexture, (x - camera.x) * CELL, (y - camera.y) * CELL, tileCells * CELL + 1, tileCells * CELL + 1);
+        }
+      }
+      ctx.restore();
+    }
+
+    level.lakes.forEach((lake, lakeIndex) => {
+      const lakeCenterX = (lake.x - camera.x) * CELL + CELL / 2;
+      const lakeCenterY = (lake.y - camera.y) * CELL + CELL / 2;
+      const lakeRadiusX = lake.radiusX * CELL;
+      const lakeRadiusY = lake.radiusY * CELL;
       ctx.save();
       ctx.translate(lakeCenterX, lakeCenterY);
-      ctx.rotate(LAKE_LEVEL_ONE.rotation);
+      ctx.rotate(lake.rotation ?? 0);
       ctx.shadowColor = "oklch(0.13 0.035 80 / 0.34)";
       ctx.shadowBlur = 8;
       ctx.shadowOffsetY = 5;
@@ -847,7 +1040,7 @@ export function FieldGame() {
       ctx.lineWidth = 1.35;
       ctx.lineCap = "round";
       for (let index = 0; index < 7; index += 1) {
-        const phase = lakeTime * 0.2 + index * 0.83;
+        const phase = lakeTime * 0.2 + index * 0.83 + lakeIndex * 0.61;
         const bandY = (-0.62 + index * 0.205) * lakeRadiusY
           + Math.sin(lakeTime * 0.42 + index * 1.31) * lakeRadiusY * 0.025;
         const center = Math.sin(phase) * lakeRadiusX * 0.16;
@@ -868,7 +1061,7 @@ export function FieldGame() {
       }
       ctx.globalAlpha = 1;
       ctx.restore();
-    }
+    });
 
     for (let y = firstY; y <= lastY; y += 1) {
       for (let x = firstX; x <= lastX; x += 1) {
@@ -962,6 +1155,34 @@ export function FieldGame() {
       ctx.restore();
     }
 
+    slimesRef.current.forEach((slime) => {
+      const x = (slime.x - camera.x) * CELL + CELL / 2;
+      const y = (slime.y - camera.y) * CELL + CELL / 2;
+      const wobble = reducedMotionRef.current ? 0 : Math.sin(frameTime * 0.004 + slime.phase);
+      const pulse = reducedMotionRef.current ? 0 : Math.sin(frameTime * 0.0062 + slime.phase * 1.7);
+      const size = slime.radius * CELL * 2.65;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(wobble * 0.075);
+      ctx.scale(1 + wobble * 0.08, 1 - wobble * 0.055 + pulse * 0.025);
+      ctx.shadowColor = "oklch(0.3 0.18 310 / 0.34)";
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 5;
+      if (slimeImageRef.current) {
+        ctx.drawImage(slimeImageRef.current, -size / 2, -size / 2, size, size);
+      } else {
+        const fallback = ctx.createRadialGradient(-size * 0.16, -size * 0.2, 2, 0, 0, size * 0.55);
+        fallback.addColorStop(0, "#4df4e3");
+        fallback.addColorStop(0.48, "#7c3aed");
+        fallback.addColorStop(1, "#e11d48");
+        ctx.fillStyle = fallback;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+
     ctx.strokeStyle = "oklch(0.22 0.06 145 / 0.55)";
     ctx.lineWidth = 6;
     ctx.strokeRect(3 - camera.x * CELL, 3 - camera.y * CELL, COLS * CELL - 6, ROWS * CELL - 6);
@@ -993,13 +1214,14 @@ export function FieldGame() {
   useEffect(() => {
     let frame = 0;
     const loop = (time: number) => {
+      updateSlimes(time);
       advanceMovement(time);
       drawFrame(time);
       frame = window.requestAnimationFrame(loop);
     };
     frame = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(frame);
-  }, [advanceMovement, drawFrame]);
+  }, [advanceMovement, drawFrame, updateSlimes]);
 
   const steerTowardPointer = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -1123,6 +1345,14 @@ export function FieldGame() {
               data-rock-variants={ROCK_VARIANT_COUNT}
               data-capture-scale={CAPTURE_SCALE}
               data-lake-excluded-cells="0"
+              data-rose-excluded-cells="0"
+              data-level-id="1"
+              data-landscape="Half-restored field"
+              data-rock-count="2"
+              data-lake-count="0"
+              data-slime-count="0"
+              data-slime-positions=""
+              data-starting-owned-percent="0"
               data-claimed-regions="0"
               data-claim-winding="none"
               data-visual-owned-cells="0"
@@ -1159,28 +1389,26 @@ export function FieldGame() {
             )}
 
             {status === "won" && (
-              <div className={`game-overlay win-overlay${levelId === 1 ? " completion-overlay" : ""}`}>
-                <div className={`overlay-panel${levelId === 1 ? " completion-panel" : ""}`}>
+              <div className="game-overlay win-overlay completion-overlay">
+                <div className="overlay-panel completion-panel">
                   <span className="overlay-kicker">Level complete</span>
                   <h2>That field is yours.</h2>
                   <p>{announcement}</p>
-                  {levelId === 1 && (
-                    <section className="soil-health-message" aria-label="Soil health message">
-                      <blockquote>“You can’t have human health without soil health.”</blockquote>
-                      <p className="soil-health-attribution"><strong>—Dr. Ben Edwards</strong><span>Family doctor, Texas</span></p>
-                      <p className="soil-health-prompt">Do you want to know more?</p>
-                      <a
-                        className="primary-button watch-button"
-                        href="https://www.theepochtimes.com/epochtv/heal-the-dirt-how-farmers-are-detoxing-america-6027593"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Watch &quot;Heal the Dirt&quot; Now
-                      </a>
-                    </section>
-                  )}
+                  <section className="soil-health-message" aria-label="Soil health message">
+                    <blockquote>“You can’t have human health without soil health.”</blockquote>
+                    <p className="soil-health-attribution"><strong>—Dr. Ben Edwards</strong><span>Family doctor, Texas</span></p>
+                    <p className="soil-health-prompt">Do you want to know more?</p>
+                    <a
+                      className="primary-button watch-button"
+                      href="https://www.theepochtimes.com/epochtv/heal-the-dirt-how-farmers-are-detoxing-america-6027593"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Watch &quot;Heal the Dirt&quot; Now
+                    </a>
+                  </section>
                   <button
-                    className={levelId === 1 ? "secondary-button" : "primary-button"}
+                    className="secondary-button"
                     onClick={() => {
                       if (levelId < maxLevel) setLevelId(levelId + 1);
                       else resetLevel();
@@ -1215,7 +1443,7 @@ export function FieldGame() {
           <div className="level-panel-heading">
             <div>
               <span className="panel-label">Season map</span>
-              <h2 id="level-heading">Twenty fields</h2>
+              <h2 id="level-heading">Ten fields</h2>
             </div>
             <span className="completion-count">{completed.size}/{maxLevel}</span>
           </div>
@@ -1232,6 +1460,7 @@ export function FieldGame() {
                 <button
                   className={`level-button ${item.id === levelId ? "selected" : ""} ${isComplete ? "complete" : ""}`}
                   disabled={locked}
+                  data-level={item.id}
                   key={item.id}
                   onClick={() => setLevelId(item.id)}
                   title={locked ? `${tier === "anonymous" ? "Register or subscribe" : "Subscribe"} to unlock level ${item.id}` : item.title}
@@ -1247,13 +1476,11 @@ export function FieldGame() {
               );
             })}
           </div>
-          {maxLevel < 20 && (
+          {tier === "anonymous" && (
             <div className="upgrade-note">
-              <strong>{tier === "anonymous" ? "Keep your harvest" : "Unlock the full season"}</strong>
-              <p>{tier === "anonymous" ? "Create an account to save progress and open 7 more fields." : "Subscribers get all 20 fields and future seasonal maps."}</p>
-              <button onClick={() => setTier(tier === "anonymous" ? "registered" : "subscriber")} type="button">
-                {tier === "anonymous" ? "Preview membership" : "Preview subscription"}
-              </button>
+              <strong>Keep your harvest</strong>
+              <p>Create an account to save progress and open 7 more fields.</p>
+              <button onClick={() => setTier("registered")} type="button">Preview membership</button>
             </div>
           )}
         </aside>

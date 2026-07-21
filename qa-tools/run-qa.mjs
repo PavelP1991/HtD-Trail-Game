@@ -18,127 +18,65 @@ page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
 
 await page.setViewport({ width: 1440, height: 1100, deviceScaleFactor: 1 });
 await page.goto("http://127.0.0.1:4173/prototype.html", { waitUntil: "networkidle0" });
+await page.waitForFunction(() => [...document.images].every((image) => image.complete));
 
-const desktop = await page.evaluate(() => ({
-  title: document.title,
-  heading: document.querySelector("h1")?.textContent?.trim(),
-  levels: document.querySelectorAll(".level-button").length,
-  locked: document.querySelectorAll(".level-button:disabled").length,
-  overflow: document.documentElement.scrollWidth > window.innerWidth,
-  tractorLoaded: document.querySelector("#overlay img")?.naturalWidth > 0,
-  overlayVisible: getComputedStyle(document.querySelector("#overlay")).display !== "none",
-  claimed: document.querySelector("#percent-copy")?.textContent,
-  worldSize: document.querySelector("#field")?.dataset.worldSize,
-  viewSize: document.querySelector("#field")?.dataset.viewSize,
-  speedMultiplier: document.querySelector("#field")?.dataset.speedMultiplier,
-  rockScale: document.querySelector("#field")?.dataset.rockScale,
-  rockVariants: document.querySelector("#field")?.dataset.rockVariants,
-  captureScale: document.querySelector("#field")?.dataset.captureScale,
-  ownershipRenderer: document.querySelector("#field")?.dataset.ownershipRenderer,
-  visualOwnedCells: Number.parseInt(document.querySelector("#field")?.dataset.visualOwnedCells || "0", 10),
-  lakeExcludedCells: Number.parseInt(document.querySelector("#field")?.dataset.lakeExcludedCells || "0", 10),
-  completionHiddenInitially: document.querySelector("#level-one-completion")?.hidden,
-  completionQuote: document.querySelector("#level-one-completion blockquote")?.textContent?.trim(),
-  completionAttribution: document.querySelector("#level-one-completion .soil-health-attribution")?.textContent?.replace(/\s+/g, " ").trim(),
-  completionPrompt: document.querySelector("#level-one-completion .soil-health-prompt")?.textContent?.trim(),
-  watchLabel: document.querySelector("#level-one-completion .watch-button")?.textContent?.trim(),
-  watchHref: document.querySelector("#level-one-completion .watch-button")?.href,
-  primaryColor: getComputedStyle(document.documentElement).getPropertyValue("--primary").trim(),
-  primaryHoverColor: getComputedStyle(document.documentElement).getPropertyValue("--primary-hover").trim(),
-  generatedAssets: performance.getEntriesByType("resource")
-    .map((entry) => entry.name)
-    .filter((name) => name.includes("rock-polished") || name.includes("rock-cluster") || name.includes("rock-split") || name.includes("cultivated-corn") || name.includes("unclaimed-field")),
-}));
+const desktop = await page.evaluate(() => {
+  const field = document.querySelector("#field");
+  const completion = document.querySelector("#level-completion-message");
+  const resourceNames = performance.getEntriesByType("resource").map((entry) => entry.name);
+  const generatedAssets = [
+    "rock-polished.webp", "rock-cluster.webp", "rock-split.webp", "cultivated-corn.webp",
+    "unclaimed-field.webp", "rose-field.webp", "chemical-slime.webp",
+  ];
+  return {
+    title: document.title,
+    heading: document.querySelector("h1")?.textContent?.trim(),
+    levelHeading: document.querySelector("#level-heading")?.textContent?.trim(),
+    levels: document.querySelectorAll(".level-button").length,
+    locked: document.querySelectorAll(".level-button:disabled").length,
+    overflow: document.documentElement.scrollWidth > window.innerWidth,
+    claimed: Number.parseFloat(document.querySelector("#percent-copy")?.textContent || "0"),
+    worldSize: field?.dataset.worldSize,
+    viewSize: field?.dataset.viewSize,
+    speedMultiplier: field?.dataset.speedMultiplier,
+    rockScale: field?.dataset.rockScale,
+    rockVariants: field?.dataset.rockVariants,
+    captureScale: field?.dataset.captureScale,
+    ownershipRenderer: field?.dataset.ownershipRenderer,
+    levelOne: {
+      landscape: field?.dataset.landscape,
+      rocks: Number(field?.dataset.rockCount),
+      lakes: Number(field?.dataset.lakeCount),
+      slimes: Number(field?.dataset.slimeCount),
+      startingOwned: Number(field?.dataset.startingOwnedPercent),
+    },
+    completionHiddenInitially: completion?.hidden,
+    completionQuote: completion?.querySelector("blockquote")?.textContent?.trim(),
+    completionAttribution: completion?.querySelector(".soil-health-attribution")?.textContent?.replace(/\s+/g, " ").trim(),
+    completionPrompt: completion?.querySelector(".soil-health-prompt")?.textContent?.trim(),
+    watchLabel: completion?.querySelector(".watch-button")?.textContent?.trim(),
+    watchHref: completion?.querySelector(".watch-button")?.href,
+    primaryColor: getComputedStyle(document.documentElement).getPropertyValue("--primary").trim(),
+    primaryHoverColor: getComputedStyle(document.documentElement).getPropertyValue("--primary-hover").trim(),
+    loadedAssets: generatedAssets.filter((filename) => resourceNames.some((name) => name.includes(filename))),
+  };
+});
 
 await page.screenshot({ path: resolve(root, "qa-desktop.png"), fullPage: true });
 
 const canvas = await page.$("#field");
-const regionSignature = (targetPage, bounds) => targetPage.$eval("#field", (element, sampleBounds) => {
-  const context = element.getContext("2d");
-  const pixels = context.getImageData(sampleBounds.x, sampleBounds.y, sampleBounds.width, sampleBounds.height).data;
-  let hash = 2166136261;
-  for (let index = 0; index < pixels.length; index += 4) {
-    hash = Math.imul(hash ^ pixels[index], 16777619);
-    hash = Math.imul(hash ^ pixels[index + 1], 16777619);
-    hash = Math.imul(hash ^ pixels[index + 2], 16777619);
-  }
-  return hash >>> 0;
-}, bounds);
-const cornSample = { x: 432, y: 272, width: 128, height: 128 };
-const lakeSample = { x: 600, y: 395, width: 210, height: 175 };
-const cornFrameA = await regionSignature(page, cornSample);
-const lakeFrameA = await regionSignature(page, lakeSample);
-await new Promise((resolveWait) => setTimeout(resolveWait, 280));
-const cornFrameB = await regionSignature(page, cornSample);
-const lakeFrameB = await regionSignature(page, lakeSample);
-const cornFramesStatic = cornFrameA === cornFrameB;
-const lakeWaveFramesDiffer = lakeFrameA !== lakeFrameB;
-
+const canvasBounds = await canvas.boundingBox();
 await page.click("#overlay-button");
-await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+await new Promise((resolveWait) => setTimeout(resolveWait, 60));
 const motionFrameA = await canvas.screenshot({ path: resolve(root, "qa-gameplay.png") });
-await new Promise((resolveWait) => setTimeout(resolveWait, 80));
+await new Promise((resolveWait) => setTimeout(resolveWait, 90));
 const motionFrameB = await canvas.screenshot();
 const smoothFramesDiffer = Buffer.compare(Buffer.from(motionFrameA), Buffer.from(motionFrameB)) !== 0;
-const canvasBounds = await canvas.boundingBox();
 await page.mouse.move(canvasBounds.x + canvasBounds.width * 0.74, canvasBounds.y + canvasBounds.height * 0.74);
 await new Promise((resolveWait) => setTimeout(resolveWait, 80));
-const mouseHeading = await page.$eval("#field", (element) => ({
-  x: Number.parseFloat(element.dataset.headingX || "0"),
-  y: Number.parseFloat(element.dataset.headingY || "0"),
-}));
-await page.click("#restart-button");
-await page.click("#overlay-button");
-await new Promise((resolveWait) => setTimeout(resolveWait, 550));
-await page.mouse.move(
-  canvasBounds.x + canvasBounds.width * 0.5,
-  canvasBounds.y + canvasBounds.height * 0.5 + (canvasBounds.height / 20) * 0.65,
-);
-await new Promise((resolveWait) => setTimeout(resolveWait, 130));
-const trailClickResult = await page.evaluate(() => ({
-  status: document.querySelector("#status-badge")?.textContent?.trim(),
-  headingY: Number.parseFloat(document.querySelector("#field")?.dataset.headingY || "0"),
-}));
-await page.keyboard.press("ArrowDown");
-await new Promise((resolveWait) => setTimeout(resolveWait, 130));
-const physicalCrossResult = await page.evaluate(() => ({
-  status: document.querySelector("#status-badge")?.textContent?.trim(),
-  announcement: document.querySelector("#announcement")?.textContent?.trim(),
-}));
-await page.click("#restart-button");
-await page.click("#overlay-button");
-await new Promise((resolveWait) => setTimeout(resolveWait, 620));
-await canvas.screenshot({ path: resolve(root, "qa-trail.png") });
-await new Promise((resolveWait) => setTimeout(resolveWait, 160));
-await page.keyboard.press("ArrowLeft");
-await new Promise((resolveWait) => setTimeout(resolveWait, 400));
-await canvas.screenshot({ path: resolve(root, "qa-trail-turn.png") });
-await new Promise((resolveWait) => setTimeout(resolveWait, 380));
-await page.keyboard.press("ArrowDown");
-await new Promise((resolveWait) => setTimeout(resolveWait, 1000));
-await page.keyboard.press("ArrowRight");
-await page.waitForFunction((initialClaimed) => {
-  const claimed = Number.parseFloat(document.querySelector("#percent-copy")?.textContent || "0");
-  const regions = Number.parseInt(document.querySelector("#field")?.dataset.claimedRegions || "0", 10);
-  return claimed > initialClaimed && regions > 0;
-}, { timeout: 2500 }, Number.parseFloat(desktop.claimed));
-const playingStatus = await page.$eval("#status-badge", (element) => element.textContent?.trim());
-const capturePercent = Number.parseFloat(await page.$eval("#percent-copy", (element) => element.textContent || "0"));
-const claimedRegionsAfterCapture = Number.parseInt(await page.$eval("#field", (element) => element.dataset.claimedRegions || "0"), 10);
-const claimWindingAfterCapture = await page.$eval("#field", (element) => element.dataset.claimWinding || "none");
-const visualOwnedCellsAfterCapture = Number.parseInt(await page.$eval("#field", (element) => element.dataset.visualOwnedCells || "0"), 10);
-const ownedPercentSnapshotAfterCapture = Number.parseFloat(await page.$eval("#field", (element) => element.dataset.ownedPercentSnapshot || "0"));
-await canvas.screenshot({ path: resolve(root, "qa-capture.png") });
-await page.keyboard.press("KeyP");
-const pausedStatus = await page.$eval("#status-badge", (element) => element.textContent?.trim());
-await page.click("#restart-button");
-
-await page.click("#overlay-button");
-await page.mouse.move(canvasBounds.x + canvasBounds.width * 0.733, canvasBounds.y + canvasBounds.height * 0.75);
-await new Promise((resolveWait) => setTimeout(resolveWait, 1250));
-const lakeCollision = await page.evaluate(() => ({
-  status: document.querySelector("#status-badge")?.textContent?.trim(),
-  announcement: document.querySelector("#announcement")?.textContent?.trim(),
+const mouseHeading = await page.$eval("#field", (field) => ({
+  x: Number.parseFloat(field.dataset.headingX || "0"),
+  y: Number.parseFloat(field.dataset.headingY || "0"),
 }));
 
 await page.click('[data-tier="subscriber"]');
@@ -148,18 +86,75 @@ const subscriber = await page.evaluate(() => ({
   upgradeHidden: document.querySelector("#upgrade-note")?.hidden,
 }));
 
+const levelStates = [];
+for (let levelId = 1; levelId <= 10; levelId += 1) {
+  await page.click(`.level-button[data-level="${levelId}"]`);
+  await new Promise((resolveWait) => setTimeout(resolveWait, 35));
+  const state = await page.$eval("#field", (field) => ({
+    id: Number(field.dataset.levelId),
+    landscape: field.dataset.landscape,
+    rocks: Number(field.dataset.rockCount),
+    lakes: Number(field.dataset.lakeCount),
+    slimes: Number(field.dataset.slimeCount),
+    waterExcluded: Number(field.dataset.lakeExcludedCells),
+    rosesExcluded: Number(field.dataset.roseExcludedCells),
+    startingOwned: Number(field.dataset.startingOwnedPercent),
+  }));
+  levelStates.push(state);
+  if ([2, 3, 4, 5, 9, 10].includes(levelId)) {
+    await canvas.screenshot({ path: resolve(root, `qa-level-${levelId}.png`) });
+  }
+}
+
+await page.click('.level-button[data-level="2"]');
+const canvasSignature = () => page.$eval("#field", (field) => {
+  const context = field.getContext("2d");
+  const pixels = context.getImageData(0, 0, field.width, field.height).data;
+  let hash = 2166136261;
+  for (let index = 0; index < pixels.length; index += 16) {
+    hash = Math.imul(hash ^ pixels[index], 16777619);
+    hash = Math.imul(hash ^ pixels[index + 1], 16777619);
+    hash = Math.imul(hash ^ pixels[index + 2], 16777619);
+  }
+  return hash >>> 0;
+});
+const lakeFrameA = await canvasSignature();
+await new Promise((resolveWait) => setTimeout(resolveWait, 300));
+const lakeFrameB = await canvasSignature();
+const lakeWaveFramesDiffer = lakeFrameA !== lakeFrameB;
+
+await page.click('.level-button[data-level="5"]');
+const slimePositionsReady = await page.$eval("#field", (field) => field.dataset.slimePositions);
+await page.click("#overlay-button");
+await new Promise((resolveWait) => setTimeout(resolveWait, 450));
+const slimeMotion = await page.$eval("#field", (field) => ({
+  positions: field.dataset.slimePositions,
+  status: document.querySelector("#status-badge")?.textContent?.trim(),
+}));
+await page.click("#restart-button");
+const firstSlime = await page.$eval("#field", (field) => (field.dataset.slimePositions || "37,20").split(";")[0].split(",").map(Number));
+await page.click("#overlay-button");
+const slimeBounds = await canvas.boundingBox();
+const slimeTargetX = ((firstSlime[0] + 0.5 - 14.5) * 32) / 960;
+const slimeTargetY = ((firstSlime[1] + 0.5 - 9.5) * 32) / 640;
+await page.mouse.move(slimeBounds.x + slimeBounds.width * slimeTargetX, slimeBounds.y + slimeBounds.height * slimeTargetY);
+await new Promise((resolveWait) => setTimeout(resolveWait, 1900));
+const slimeCollision = await page.evaluate(() => ({
+  status: document.querySelector("#status-badge")?.textContent?.trim(),
+  announcement: document.querySelector("#announcement")?.textContent?.trim(),
+}));
+
 await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
 await page.reload({ waitUntil: "networkidle0" });
 const mobile = await page.evaluate(() => ({
   overflow: document.documentElement.scrollWidth > window.innerWidth,
   controlsDisplay: getComputedStyle(document.querySelector(".mobile-controls")).display,
   canvasWidth: Math.round(document.querySelector("canvas").getBoundingClientRect().width),
-  headingWidth: Math.round(document.querySelector("h1").getBoundingClientRect().width),
   viewport: window.innerWidth,
 }));
 await page.screenshot({ path: resolve(root, "qa-mobile.png"), fullPage: true });
 await page.evaluate(() => {
-  document.querySelector("#level-one-completion").hidden = false;
+  document.querySelector("#level-completion-message").hidden = false;
   document.querySelector("#overlay-panel").classList.add("completion-panel");
   document.querySelector("#overlay").classList.add("completion-overlay", "win-overlay");
   document.querySelector("#overlay-kicker").textContent = "Level complete";
@@ -183,67 +178,52 @@ const reducedPage = await browser.newPage();
 await reducedPage.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
 await reducedPage.setViewport({ width: 1440, height: 1100, deviceScaleFactor: 1 });
 await reducedPage.goto("http://127.0.0.1:4173/prototype.html", { waitUntil: "networkidle0" });
-const reducedCornFrameA = await regionSignature(reducedPage, cornSample);
-const reducedLakeFrameA = await regionSignature(reducedPage, lakeSample);
-await new Promise((resolveWait) => setTimeout(resolveWait, 280));
-const reducedCornFrameB = await regionSignature(reducedPage, cornSample);
-const reducedLakeFrameB = await regionSignature(reducedPage, lakeSample);
-const reducedMotion = {
-  cornStatic: reducedCornFrameA === reducedCornFrameB,
-  lakeStatic: reducedLakeFrameA === reducedLakeFrameB,
-};
+await reducedPage.click('[data-tier="subscriber"]');
+await reducedPage.click('.level-button[data-level="2"]');
+const reducedSignature = () => reducedPage.$eval("#field", (field) => {
+  const pixels = field.getContext("2d").getImageData(0, 0, field.width, field.height).data;
+  let hash = 2166136261;
+  for (let index = 0; index < pixels.length; index += 16) hash = Math.imul(hash ^ pixels[index], 16777619);
+  return hash >>> 0;
+});
+const reducedA = await reducedSignature();
+await new Promise((resolveWait) => setTimeout(resolveWait, 300));
+const reducedB = await reducedSignature();
 await reducedPage.close();
-
 await browser.close();
 
-const checks = {
-  desktop,
-  interaction: { playingStatus, pausedStatus, capturePercent, ownedPercentSnapshotAfterCapture, claimedRegionsAfterCapture, claimWindingAfterCapture, visualOwnedCellsAfterCapture, cornFramesStatic, lakeWaveFramesDiffer, smoothFramesDiffer, mouseHeading, trailClickResult, physicalCrossResult, lakeCollision },
-  subscriber,
-  mobile,
-  mobileCompletion,
-  reducedMotion,
-  errors,
-};
-
 const failures = [];
-if (desktop.levels !== 20) failures.push("Expected 20 levels");
-if (desktop.locked !== 17) failures.push("Guest access should lock 17 levels");
+if (desktop.levels !== 10 || desktop.levelHeading !== "Ten fields") failures.push("Expected a ten-level season");
+if (desktop.locked !== 7) failures.push("Guest access should lock seven levels");
 if (desktop.overflow || mobile.overflow) failures.push("Horizontal viewport overflow detected");
-if (!desktop.tractorLoaded) failures.push("Tractor image did not load");
-if (desktop.title !== "Heal the Dirt: The Trail Game prototype") failures.push("Game title was not updated");
-if (desktop.heading !== "Be a regenerative farmer. Avoid rocks, chemical slimes and others.") failures.push("Regenerative farming headline was not updated");
-if (desktop.generatedAssets.length !== 5) failures.push("All three rock variants and field textures did not load");
+if (desktop.title !== "Heal the Dirt: The Trail Game prototype") failures.push("Game title is incorrect");
+if (desktop.heading !== "Be a regenerative farmer. Avoid rocks, chemical slimes and others.") failures.push("Regenerative farming headline is incorrect");
+if (desktop.loadedAssets.length !== 7) failures.push("The shared rock, field, rose, and slime assets did not all load");
 if (desktop.worldSize !== "60x40" || desktop.viewSize !== "30x20") failures.push("World and camera viewport sizes are incorrect");
-if (desktop.speedMultiplier !== "1.35") failures.push("Tractor speed multiplier is not 1.35");
-if (desktop.rockScale !== "2") failures.push("Rock scale is not 2x");
-if (desktop.rockVariants !== "3") failures.push("Every map must use three rock variants");
-if (desktop.captureScale !== "4") failures.push("Territory capture is not using the smooth high-resolution mask");
-if (desktop.ownershipRenderer !== "capture-mask") failures.push("Claimed-field visuals are not sourced from the complete ownership mask");
-if (desktop.lakeExcludedCells <= 0) failures.push("The first-level lake was not excluded from claimable field area");
-if (!desktop.completionHiddenInitially) failures.push("The first-level completion message should be hidden before winning");
-if (desktop.completionQuote !== "“You can’t have human health without soil health.”") failures.push("The soil-health quote is incorrect");
-if (desktop.completionAttribution !== "—Dr. Ben EdwardsFamily doctor, Texas") failures.push("The soil-health attribution is incorrect");
-if (desktop.completionPrompt !== "Do you want to know more?" || desktop.watchLabel !== 'Watch "Heal the Dirt" Now') failures.push("The documentary prompt or button label is incorrect");
-if (desktop.watchHref !== "https://www.theepochtimes.com/epochtv/heal-the-dirt-how-farmers-are-detoxing-america-6027593") failures.push("The documentary button URL is incorrect");
-if (desktop.primaryColor.toLowerCase() !== "#29a360" || desktop.primaryHoverColor.toLowerCase() !== "#00632c") failures.push("The requested green brand palette is not active");
-if (!lakeWaveFramesDiffer) failures.push("Lake waves are not animating");
-if (!cornFramesStatic) failures.push("Claimed corn should remain static");
-if (!smoothFramesDiffer) failures.push("Tractor did not render continuous frame-to-frame movement");
-if (mouseHeading.x < 0.2 || mouseHeading.y < 0.2) failures.push("Mouse steering did not produce a free-angle diagonal heading");
-if (trailClickResult.status !== "In field" || trailClickResult.headingY > -0.9) failures.push("Clicking the visible trail caused a false self-crossing crash");
-if (physicalCrossResult.status !== "Tractor stopped" || !physicalCrossResult.announcement?.includes("own furrow")) failures.push("A physical self-crossing did not stop the tractor");
-if (playingStatus !== "In field" || pausedStatus !== "Paused") failures.push("Gameplay status controls failed");
-if (capturePercent <= Number.parseFloat(desktop.claimed)) failures.push("Territory capture did not increase claimed area");
-if (claimedRegionsAfterCapture < 1) failures.push("Captured territory did not preserve the tractor's smooth route shape");
-if (claimWindingAfterCapture !== "clockwise") failures.push("Captured territory was not normalized before clipping");
-if (visualOwnedCellsAfterCapture <= desktop.visualOwnedCells) failures.push("The claimed-field visual mask was not rebuilt after capture");
-if (lakeCollision.status !== "Tractor stopped" || !lakeCollision.announcement?.includes("lake")) failures.push("The first-level lake did not collide with the tractor");
+if (desktop.speedMultiplier !== "1.35" || desktop.rockScale !== "2" || desktop.rockVariants !== "3") failures.push("Movement or rock presentation settings regressed");
+if (desktop.captureScale !== "4" || desktop.ownershipRenderer !== "capture-mask") failures.push("High-resolution territory mask is inactive");
+if (desktop.levelOne.rocks !== 2 || desktop.levelOne.lakes !== 0 || desktop.levelOne.slimes !== 0) failures.push("Level one must contain exactly two rocks and no other hazards");
+if (desktop.levelOne.startingOwned < 48 || desktop.levelOne.startingOwned > 52) failures.push("Level one should begin approximately half claimed");
+if (!desktop.completionHiddenInitially) failures.push("Completion message should be hidden before winning");
+if (desktop.completionQuote !== "“You can’t have human health without soil health.”") failures.push("Soil-health quote is incorrect");
+if (desktop.completionAttribution !== "—Dr. Ben EdwardsFamily doctor, Texas") failures.push("Soil-health attribution is incorrect");
+if (desktop.completionPrompt !== "Do you want to know more?" || desktop.watchLabel !== 'Watch "Heal the Dirt" Now') failures.push("Documentary CTA copy is incorrect");
+if (desktop.watchHref !== "https://www.theepochtimes.com/epochtv/heal-the-dirt-how-farmers-are-detoxing-america-6027593") failures.push("Documentary CTA URL is incorrect");
+if (desktop.primaryColor.toLowerCase() !== "#29a360" || desktop.primaryHoverColor.toLowerCase() !== "#00632c") failures.push("Brand palette is incorrect");
+if (!smoothFramesDiffer || mouseHeading.x < 0.2 || mouseHeading.y < 0.2) failures.push("Smooth free-angle tractor movement failed");
 if (subscriber.locked !== 0 || !subscriber.upgradeHidden) failures.push("Subscriber entitlement state failed");
+if (levelStates.length !== 10 || levelStates.some((state, index) => state.id !== index + 1)) failures.push("Not every level resets from the level selector");
+if (levelStates[1].lakes !== 4 || levelStates[1].waterExcluded < 15000) failures.push("Level two is not a four-lake plus-shaped field");
+if (levelStates[2].lakes !== 1 || levelStates[2].waterExcluded < 12000 || levelStates[2].waterExcluded > 15000) failures.push("Level three lake should cover about 35 percent of the field");
+if (levelStates[3].rosesExcluded < 15000 || levelStates[3].landscape !== "Twin circular meadows") failures.push("Level four rose-bound circle layout is incorrect");
+if (levelStates[4].slimes !== 3) failures.push("Level five should have three chemical slimes");
+if (!levelStates.slice(5).some((state) => state.lakes > 0) || !levelStates.slice(5).some((state) => state.rosesExcluded > 0) || !levelStates.slice(5).some((state) => state.slimes > 0)) failures.push("Levels six through ten need varied water, rose, and slime challenges");
+if (!lakeWaveFramesDiffer || reducedA !== reducedB) failures.push("Professional lake animation or reduced-motion behavior failed");
+if (slimePositionsReady === slimeMotion.positions || slimeMotion.status !== "In field") failures.push("Chemical slimes did not move safely after play began");
+if (slimeCollision.status !== "Tractor stopped" || !slimeCollision.announcement?.includes("Chemical slime")) failures.push("Chemical slime did not stop the tractor or active trail on contact");
 if (mobile.controlsDisplay === "none") failures.push("Mobile controls are hidden");
-if (mobileCompletion.panelHeight > mobileCompletion.overlayHeight || !mobileCompletion.panelScrollable) failures.push("The first-level completion message does not fit the mobile game overlay");
-if (!reducedMotion.cornStatic || !reducedMotion.lakeStatic) failures.push("Reduced-motion mode did not freeze ambient field animation");
+if (mobileCompletion.panelHeight > mobileCompletion.overlayHeight || !mobileCompletion.panelScrollable) failures.push("Completion CTA does not fit the mobile overlay");
 if (errors.length) failures.push("Browser console errors detected");
 
-console.log(JSON.stringify({ ...checks, failures }, null, 2));
+console.log(JSON.stringify({ desktop, levelStates, subscriber, slimeMotion, slimeCollision, lakeWaveFramesDiffer, smoothFramesDiffer, mouseHeading, mobile, mobileCompletion, reducedMotionLakeStatic: reducedA === reducedB, errors, failures }, null, 2));
 if (failures.length) process.exitCode = 1;

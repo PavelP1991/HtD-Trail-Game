@@ -7,14 +7,15 @@ A playable Next.js vertical slice for a single-player agricultural territory-cap
 - True 360-degree tractor steering by mouse movement alone, plus keyboard, swipe, and on-screen direction controls
 - A 60x40-cell world viewed through a 30x20-cell camera that follows the tractor
 - Tractor movement accelerated by 35% from the previous tuning, with continuous position and turn interpolation
-- Smooth high-resolution territory capture, trail collision, field boundaries, three enlarged rock variants, and lake collision rules
+- Smooth high-resolution territory capture, trail collision, field boundaries, three enlarged rock variants, water, rose-bed, and chemical-slime collision rules
 - Flood-fill territory capture and a 70% completion goal
-- Twenty data-driven levels with increasing speed and obstacle density
+- Ten data-driven levels: a half-restored introduction, plus-shaped four-lake field, 35%-lake map, rose-bound circular meadows, moving chemical slimes, and five mixed challenges
 - Guest, member, and subscriber access previews
 - Local progress persistence per access tier
 - Responsive desktop and mobile layouts
-- Original generated tractor, three double-size polished rock variants, cultivated corn, and unclaimed-field artwork
+- Original generated tractor, three double-size polished rock variants, cultivated corn, unclaimed field, rose terrain, and gradient chemical-slime artwork shared by every level
 - Layered freshly plowed trail with turned-soil edges and paired tire impressions
+- The Dr. Ben Edwards soil-health quote and “Heal the Dirt” documentary CTA after every successful level
 
 ## Run locally
 
@@ -39,7 +40,7 @@ Then open `http://127.0.0.1:4173`.
 
 ## Verification
 
-The local Chrome QA suite checks desktop and mobile layouts, access gating, asset loading, camera sizing, smooth movement, gameplay state, and a complete territory-capture loop. Its source lives in `qa-tools/run-qa.mjs`.
+The local Chrome QA suite checks all ten level configurations, desktop and mobile layouts, access gating, shared asset loading, terrain exclusions, smooth movement, slime motion, professional lake waves, and reduced-motion behavior. Its source lives in `qa-tools/run-qa.mjs`.
 
 ## Production integration note
 

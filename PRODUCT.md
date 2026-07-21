@@ -10,7 +10,7 @@ Anonymous, registered, and subscribed readers visiting The Epoch Times website w
 
 ## Product Purpose
 
-Heal the Dirt: The Trail Game is a 20-level regenerative-agriculture territory-capture game designed for embedding in a Next.js publication website. Players steer a tractor around varied rocks, lakes, chemical slimes, and fences, reconnect a furrow to cultivated land, and restore at least 70 percent of each map's usable field. Uncultivable terrain is excluded from the percentage target. Access to levels changes with the reader's account and subscription entitlement. Success means the game feels polished, loads quickly, teaches itself, and makes entitlement differences clear without interrupting play.
+Heal the Dirt: The Trail Game is a 10-level regenerative-agriculture territory-capture game designed for embedding in a Next.js publication website. Players steer a tractor around varied rocks, lakes, rose beds, moving chemical slimes, and fences, reconnect a furrow to cultivated land, and restore at least 70 percent of each map's usable field. Uncultivable water and rose terrain are excluded from the percentage target. Access to levels changes with the reader's account and subscription entitlement. Every successful level closes with a soil-health quote and a documentary call to action. Success means the game feels polished, loads quickly, teaches itself, and makes entitlement differences clear without interrupting play.
 
 ## Brand Personality
 
