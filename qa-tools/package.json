@@ -1,0 +1,7 @@
+{
+  "name": "fieldlines-local-qa",
+  "private": true,
+  "dependencies": {
+    "puppeteer-core": "https://registry.npmjs.org/puppeteer-core/-/puppeteer-core-24.43.1.tgz"
+  }
+}

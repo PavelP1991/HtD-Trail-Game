@@ -1,0 +1,5 @@
+node_modules/
+.next/
+qa-tools/node_modules/
+*.log
+public/assets/tractor-chroma.png

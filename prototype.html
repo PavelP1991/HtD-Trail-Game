@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Heal the Dirt: The Trail Game prototype</title>
+    <link rel="icon" href="app/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="app/globals.css" />
+  </head>
+  <body>
+    <main class="page-shell">
+      <header class="site-header">
+        <a class="brand" href="#game" aria-label="Heal the Dirt: The Trail Game home">
+          <span class="brand-mark" aria-hidden="true">F</span>
+          <span>Heal the Dirt: The Trail Game</span>
+        </a>
+        <div class="access-switcher" aria-label="Prototype access level">
+          <span class="access-label">Preview as</span>
+          <button class="tier-button active" data-tier="anonymous" type="button">Guest</button>
+          <button class="tier-button" data-tier="registered" type="button">Member</button>
+          <button class="tier-button" data-tier="subscriber" type="button">Subscriber</button>
+        </div>
+      </header>
+
+      <section class="intro" aria-labelledby="page-title">
+        <div>
+          <p class="prototype-label">Playable prototype</p>
+          <h1 id="page-title">Be a regenerative farmer. Avoid rocks, chemical slimes and others.</h1>
+        </div>
+        <p class="intro-copy">
+          Guide the tractor out from cultivated land, loop back safely, and restore 70% of the usable field. Lakes and other uncultivable terrain are excluded from the target.
+        </p>
+      </section>
+
+      <div class="game-layout" id="game">
+        <section class="game-stage" aria-label="Playable farm field">
+          <div class="game-toolbar">
+            <div class="level-heading">
+              <span class="level-number" id="level-number">Level 1</span>
+              <strong id="level-title">First Furrow</strong>
+              <span class="crop-name" id="crop-name">Sweet corn</span>
+            </div>
+            <div class="game-actions">
+              <span class="status-badge" id="status-badge">Ready</span>
+              <button class="icon-button" id="pause-button" disabled type="button">Pause</button>
+              <button class="icon-button" id="restart-button" type="button">Restart</button>
+            </div>
+          </div>
+
+          <div class="progress-row">
+            <div class="progress-copy"><span>Field claimed</span><strong id="percent-copy">0.0%</strong></div>
+            <div class="progress-track" role="progressbar" aria-label="Field claimed toward 70 percent goal" aria-valuemin="0" aria-valuemax="70" aria-valuenow="0">
+              <span id="progress-fill" style="width: 0%"></span><i style="left: 100%">70%</i>
+            </div>
+          </div>
+
+          <div class="canvas-wrap">
+            <canvas id="field" width="960" height="640" data-world-size="60x40" data-view-size="30x20" data-speed-multiplier="1.35" data-rock-scale="2" data-rock-variants="3" data-capture-scale="4" data-lake-excluded-cells="0" data-claimed-regions="0" data-claim-winding="none" data-visual-owned-cells="0" data-owned-percent-snapshot="0" data-ownership-renderer="capture-mask" data-heading-x="0" data-heading-y="-1" aria-label="Farm field game board. Move the mouse over the field to steer freely, swipe, or use the direction controls."></canvas>
+            <div class="game-overlay" id="overlay">
+              <div class="overlay-panel" id="overlay-panel">
+                <img src="public/assets/tractor.png" alt="" width="52" height="52" style="object-fit: contain" />
+                <span class="overlay-kicker" id="overlay-kicker">Level 1</span>
+                <h2 id="overlay-title">Ready to cultivate?</h2>
+                <p id="overlay-copy">Use arrows or WASD, move your mouse over the field to steer freely, swipe, or tap a direction below.</p>
+                <section class="soil-health-message" id="level-one-completion" aria-label="Soil health message" hidden>
+                  <blockquote>“You can’t have human health without soil health.”</blockquote>
+                  <p class="soil-health-attribution"><strong>—Dr. Ben Edwards</strong><span>Family doctor, Texas</span></p>
+                  <p class="soil-health-prompt">Do you want to know more?</p>
+                  <a class="primary-button watch-button" href="https://www.theepochtimes.com/epochtv/heal-the-dirt-how-farmers-are-detoxing-america-6027593" target="_blank" rel="noopener noreferrer">Watch "Heal the Dirt" Now</a>
+                </section>
+                <button class="primary-button" id="overlay-button" type="button">Start tractor</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="mobile-controls" aria-label="Tractor direction controls">
+            <button class="direction-button up" data-direction="up" aria-label="Drive up" type="button">↑</button>
+            <button class="direction-button left" data-direction="left" aria-label="Drive left" type="button">←</button>
+            <span class="control-hub" aria-hidden="true">●</span>
+            <button class="direction-button right" data-direction="right" aria-label="Drive right" type="button">→</button>
+            <button class="direction-button down" data-direction="down" aria-label="Drive down" type="button">↓</button>
+          </div>
+
+          <p class="sr-only" id="announcement" aria-live="polite">Choose a direction or point on the field to begin.</p>
+          <div class="control-hint" aria-hidden="true">
+            <span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>WASD</kbd> to steer</span>
+            <span>Move the mouse for free steering</span>
+            <span><kbd>P</kbd> to pause</span><span><kbd>R</kbd> to restart</span>
+          </div>
+        </section>
+
+        <aside class="level-panel" aria-labelledby="level-heading">
+          <div class="level-panel-heading">
+            <div><span class="panel-label">Season map</span><h2 id="level-heading">Twenty fields</h2></div>
+            <span class="completion-count" id="completion-count">0/3</span>
+          </div>
+          <p class="access-summary" id="access-summary">Guests can play the first 3 fields.</p>
+          <div class="level-list" id="level-list"></div>
+          <div class="upgrade-note" id="upgrade-note">
+            <strong id="upgrade-title">Keep your harvest</strong>
+            <p id="upgrade-copy">Create an account to save progress and open 7 more fields.</p>
+            <button id="upgrade-button" type="button">Preview membership</button>
+          </div>
+        </aside>
+      </div>
+
+      <footer class="prototype-footer">
+        <span>Original prototype artwork and game logic</span>
+        <span>Progress is saved locally for each preview access level</span>
+      </footer>
+    </main>
+    <script src="prototype.js"></script>
+  </body>
+</html>
