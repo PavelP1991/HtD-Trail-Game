@@ -340,6 +340,9 @@ function ownedPercent(territory: Uint8Array, blocked: Uint8Array) {
     if (blocked[index] === 0) {
       capturable += 1;
       if (cell === 1) owned += 1;
+    } else if (blocked[index] === 2) {
+      capturable += 1;
+      owned += 1;
     }
   });
   return Math.round((owned / capturable) * 1000) / 10;
@@ -468,6 +471,7 @@ export function FieldGame() {
     const startingPercent = ownedPercent(territoryRef.current, blockedRef.current);
     if (canvasRef.current) {
       canvasRef.current.dataset.lakeExcludedCells = String(captureState.lakeExcluded);
+      canvasRef.current.dataset.lakeClaimedCells = String(captureState.lakeExcluded);
       canvasRef.current.dataset.roseExcludedCells = String(captureState.roseExcluded);
       canvasRef.current.dataset.levelId = String(level.id);
       canvasRef.current.dataset.landscape = level.landscape;
@@ -1301,7 +1305,7 @@ export function FieldGame() {
           <h1 id="page-title">Be a regenerative farmer. Avoid rocks, chemical slimes and others.</h1>
         </div>
         <p className="intro-copy">
-          Guide the tractor out from cultivated land, loop back safely, and restore 70% of the usable field. Lakes and other uncultivable terrain are excluded from the target.
+          Guide the tractor out from cultivated land, loop back safely, and restore 70% of the map. Lake water begins fully restored and counts toward the goal; rocks and rose beds do not.
         </p>
       </section>
 
@@ -1345,6 +1349,7 @@ export function FieldGame() {
               data-rock-variants={ROCK_VARIANT_COUNT}
               data-capture-scale={CAPTURE_SCALE}
               data-lake-excluded-cells="0"
+              data-lake-claimed-cells="0"
               data-rose-excluded-cells="0"
               data-level-id="1"
               data-landscape="Half-restored field"

@@ -252,6 +252,9 @@
       if (blocked[index] === 0) {
         available += 1;
         if (cell === 1) owned += 1;
+      } else if (blocked[index] === 2) {
+        available += 1;
+        owned += 1;
       }
     });
     return Math.round((owned / available) * 1000) / 10;
@@ -509,6 +512,7 @@
     canvas.dataset.headingX = "0";
     canvas.dataset.headingY = "-1";
     canvas.dataset.lakeExcludedCells = String(captureState.lakeExcluded);
+    canvas.dataset.lakeClaimedCells = String(captureState.lakeExcluded);
     canvas.dataset.roseExcludedCells = String(captureState.roseExcluded);
     canvas.dataset.levelId = String(level.id);
     canvas.dataset.landscape = level.landscape;

@@ -97,6 +97,7 @@ for (let levelId = 1; levelId <= 10; levelId += 1) {
     lakes: Number(field.dataset.lakeCount),
     slimes: Number(field.dataset.slimeCount),
     waterExcluded: Number(field.dataset.lakeExcludedCells),
+    waterClaimed: Number(field.dataset.lakeClaimedCells),
     rosesExcluded: Number(field.dataset.roseExcludedCells),
     startingOwned: Number(field.dataset.startingOwnedPercent),
   }));
@@ -215,6 +216,8 @@ if (subscriber.locked !== 0 || !subscriber.upgradeHidden) failures.push("Subscri
 if (levelStates.length !== 10 || levelStates.some((state, index) => state.id !== index + 1)) failures.push("Not every level resets from the level selector");
 if (levelStates[1].lakes !== 4 || levelStates[1].waterExcluded < 15000) failures.push("Level two is not a four-lake plus-shaped field");
 if (levelStates[2].lakes !== 1 || levelStates[2].waterExcluded < 12000 || levelStates[2].waterExcluded > 15000) failures.push("Level three lake should cover about 35 percent of the field");
+if (levelStates.filter((state) => state.lakes > 0).some((state) => state.waterClaimed !== state.waterExcluded)) failures.push("Every lake cell must be counted as already claimed");
+if (levelStates[1].startingOwned < 50 || levelStates[2].startingOwned < 34 || levelStates[2].startingOwned > 38) failures.push("Lake ownership is not included in the starting percentage");
 if (levelStates[3].rosesExcluded < 15000 || levelStates[3].landscape !== "Twin circular meadows") failures.push("Level four rose-bound circle layout is incorrect");
 if (levelStates[4].slimes !== 3) failures.push("Level five should have three chemical slimes");
 if (!levelStates.slice(5).some((state) => state.lakes > 0) || !levelStates.slice(5).some((state) => state.rosesExcluded > 0) || !levelStates.slice(5).some((state) => state.slimes > 0)) failures.push("Levels six through ten need varied water, rose, and slime challenges");

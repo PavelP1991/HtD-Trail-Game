@@ -8,6 +8,7 @@ A playable Next.js vertical slice for a single-player agricultural territory-cap
 - A 60x40-cell world viewed through a 30x20-cell camera that follows the tractor
 - Tractor movement accelerated by 35% from the previous tuning, with continuous position and turn interpolation
 - Smooth high-resolution territory capture, trail collision, field boundaries, three enlarged rock variants, water, rose-bed, and chemical-slime collision rules
+- Lakes begin fully claimed and contribute to the 70% goal, while rocks and rose beds remain excluded
 - Flood-fill territory capture and a 70% completion goal
 - Ten data-driven levels: a half-restored introduction, plus-shaped four-lake field, 35%-lake map, rose-bound circular meadows, moving chemical slimes, and five mixed challenges
 - Guest, member, and subscriber access previews

@@ -28,7 +28,7 @@
           <h1 id="page-title">Be a regenerative farmer. Avoid rocks, chemical slimes and others.</h1>
         </div>
         <p class="intro-copy">
-          Guide the tractor out from cultivated land, loop back safely, and restore 70% of the usable field. Lakes and other uncultivable terrain are excluded from the target.
+          Guide the tractor out from cultivated land, loop back safely, and restore 70% of the map. Lake water begins fully restored and counts toward the goal; rocks and rose beds do not.
         </p>
       </section>
 
@@ -55,7 +55,7 @@
           </div>
 
           <div class="canvas-wrap">
-            <canvas id="field" width="960" height="640" data-world-size="60x40" data-view-size="30x20" data-speed-multiplier="1.35" data-rock-scale="2" data-rock-variants="3" data-capture-scale="4" data-lake-excluded-cells="0" data-claimed-regions="0" data-claim-winding="none" data-visual-owned-cells="0" data-owned-percent-snapshot="0" data-ownership-renderer="capture-mask" data-heading-x="0" data-heading-y="-1" aria-label="Farm field game board. Move the mouse over the field to steer freely, swipe, or use the direction controls."></canvas>
+            <canvas id="field" width="960" height="640" data-world-size="60x40" data-view-size="30x20" data-speed-multiplier="1.35" data-rock-scale="2" data-rock-variants="3" data-capture-scale="4" data-lake-excluded-cells="0" data-lake-claimed-cells="0" data-claimed-regions="0" data-claim-winding="none" data-visual-owned-cells="0" data-owned-percent-snapshot="0" data-ownership-renderer="capture-mask" data-heading-x="0" data-heading-y="-1" aria-label="Farm field game board. Move the mouse over the field to steer freely, swipe, or use the direction controls."></canvas>
             <div class="game-overlay" id="overlay">
               <div class="overlay-panel" id="overlay-panel">
                 <img src="public/assets/tractor.png" alt="" width="52" height="52" style="object-fit: contain" />
